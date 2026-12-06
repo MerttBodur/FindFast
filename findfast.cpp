@@ -137,36 +137,109 @@ using IndexPtr = unique_ptr<Index, IndexDeleter>;
 namespace findfast {
 class StudentIndex final : public Index {
     // TASK 1: Add fields and private helpers for your chosen structure.
+    Record* data;
+    int count;
+    int capacity;
+
+    int find_position(string_view word) const { // kolay arama için binary search kullanıldı
+        int first = 0;
+        int last = count;
+        while (first < last) {
+            int middle = first + (last - first) / 2;
+            if (data[middle].word.view() < word) {
+                first = middle + 1;
+            } else {
+                last = middle;
+            }
+        }
+        return first;
+    }
+
+    bool has_word(int position, string_view word) const {
+        return position < count && data[position].word.view() == word;
+    }
+
+    void release_data() {
+        std::destroy_n(data, capacity);
+        memory::deallocate(data);
+    }
+
 public:
     StudentIndex() {
         // TASK 2: Set up an empty structure.
+        data = nullptr;
+        count = 0;
+        capacity = 0;
     }
     StudentIndex(const StudentIndex&) = delete;
     StudentIndex& operator=(const StudentIndex&) = delete;
 
     void put([[maybe_unused]] string_view word, [[maybe_unused]] ListId list) override {
         // TASK 3: Insert an owned key or update its existing value.
-        throw logic_error("TODO put");
+        int position = find_position(word);
+        if (has_word(position, word)) {
+            data[position].list = list;
+            return;
+        }
+
+        Record record(word, list);
+        if (count == capacity) {
+            int max_capacity = INT32_MAX / sizeof(Record);
+            if (capacity > max_capacity / 2) throw out_of_range("Index capacity out of range");
+
+            int new_capacity = capacity == 0 ? 1 : capacity * 2;
+            void* storage = memory::allocate(new_capacity * sizeof(Record));
+            Record* new_data = ::new (storage) Record[new_capacity];
+            for (int i = 0; i < count; i++) {
+                new_data[i] = move(data[i]);
+            }
+            release_data();
+            data = new_data;
+            capacity = new_capacity;
+        }
+
+        for (int i = count; i > position; i--) {
+            data[i] = move(data[i - 1]);
+        }
+        data[position] = move(record);
+        count++;
     }
     bool find([[maybe_unused]] string_view word, [[maybe_unused]] ListId& result) override {
         // TASK 4: Return the value on a hit and leave the output alone on a miss.
-        throw logic_error("TODO find");
+        int position = find_position(word);
+        if (!has_word(position, word)) return false;
+
+        result = data[position].list;
+        return true;
     }
     bool erase([[maybe_unused]] string_view word) override {
         // TASK 5: Remove the key and release its owned storage.
-        throw logic_error("TODO erase");
+        int position = find_position(word);
+        if (!has_word(position, word)) return false;
+
+        for (int i = position; i + 1 < count; i++) {
+            data[i] = move(data[i + 1]);
+        }
+        count--;
+        data[count] = Record();
+        return true;
     }
     size_t size() const override {
         // TASK 6: Return the number of distinct words.
-        return 0;
+        return count;
     }
 
     void clear() override {
         // TASK 7: Release storage and reset the fields for reuse.
+        release_data();
+        data = nullptr;
+        count = 0;
+        capacity = 0;
     }
 
     ~StudentIndex() override {
         // TASK 8: Release all remaining storage.
+        clear();
     }
 };
 
